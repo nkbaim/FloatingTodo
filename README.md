@@ -1,0 +1,193 @@
+# FloatingTodo
+
+_一款轻量、本地优先的 macOS 悬浮任务管理工具。_
+
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-111827)](https://www.apple.com/macos/) [![Architecture](https://img.shields.io/badge/architecture-Apple%20Silicon%20%7C%20Intel-7c3aed)](#-从源码构建) [![License](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
+
+---
+
+FloatingTodo 把任务、重点、专注、日历和灵感放进一个随叫随到的桌面悬浮面板。它不需要账号，不依赖 Electron，日常数据保存在本机；只有在你主动使用 AI 功能时，所需的任务内容才会发送给 DeepSeek。
+
+![FloatingTodo 主任务面板，展示工作、个人任务与最重要的事](docs/images/floatingtodo-main.png)
+_Figure 1: 悬浮主面板，演示数据均为虚构任务。_
+
+## 🎯 产品理念
+
+很多任务工具需要打开完整窗口，容易打断当前工作。FloatingTodo 的思路是让“查看下一件事”和“开始一次专注”都变成几秒内完成的操作。
+
+- **随叫随到**：桌面悬浮按钮与全局快捷键快速展开面板
+- **一个任务体系**：“最重要的事”是普通任务的重点标记，与统计、日历、AI 和番茄记录共享数据
+- **先取舍再执行**：AI 今日计划以 180 分钟为容量，不会把长期待办全部堆到今天
+- **本地优先**：无账号、无自建服务器，支持 JSON 导入、导出和可选自动备份
+
+## 📋 核心功能
+
+| 模块 | 能力 |
+| --- | --- |
+| **任务管理** | 工作/个人分类、完成状态、进度、截止时间、拖拽排序、子任务 |
+| **最重要的事** | 使用 `★` 标记重点任务，顶部聚合展示且不产生重复数据 |
+| **DeepSeek AI** | 自然语言识别任务与时间、拆解子任务、生成今日工作计划 |
+| **番茄时钟** | 5–120 分钟可调、关联任务、专注统计、三种内置环境音 |
+| **日历与统计** | 月/周/日视图、类别筛选、完成度、跨日续办记录 |
+| **灵感库** | 想法/产品/生活/其他标签、搜索、编辑、复制和 JSON 导出 |
+| **桌面集成** | 始终置顶、菜单栏运行、可拖动悬浮入口、全局快捷键、开机自启 |
+| **个性化** | 深色、浅色与 Dracula 主题，可自定义全局快捷键 |
+
+### AI 今日计划如何取舍
+
+AI 会结合截止时间、逾期状态、重点标记、当前进度和剩余子任务做出安排：
+
+1. 先排除截止时间达到或超过未来 7 天的任务
+2. 在 180 分钟专注容量内通常选择 2–4 项，最多 5 项
+3. 优先安排逾期、今日到期、用户标记为重点以及能够当日收尾的任务
+4. 大任务只分配今日可执行的时间片段，不伪装能在一天内全部完成
+5. 生成结果先进入预览，用户确认后才写入今日计划
+
+### 跨日续办是什么
+
+每天首次运行时，前一天未完成的任务会保留一条历史记录，并在当天生成可继续处理的新记录。日历中会使用“跨日续办”标记区分，历史记录不会被错算为已完成。
+
+## 📚 专注与日历
+
+| 番茄时钟 | 日历视图 |
+| :---: | :---: |
+| ![番茄时钟中的任务选择、时长调节、专注统计和环境音](docs/images/floatingtodo-pomodoro.png) | ![FloatingTodo 月历视图，以颜色区分工作与个人任务](docs/images/floatingtodo-calendar.png) |
+| 5–120 分钟、关联任务与专注记录 | 月/周/日切换与跨日续办标记 |
+
+内置的“午夜森林”、“节奏雨声”和“雷雨声”为项目自行程序化合成的环境音，可通过 `scripts/generate-ambient-audio.sh` 重新生成。
+
+## 🚀 从源码构建
+
+### 环境要求
+
+| 要求 | 说明 |
+| --- | --- |
+| **macOS** | 13.0 或更高版本 |
+| **Command Line Tools** | 包含 Clang 和 macOS SDK |
+| **SVG 转换器** | `rsvg-convert` 或 ImageMagick，用于生成应用图标 |
+
+如果本机尚未安装 SVG 转换器，可选择其中一种：
+
+```bash
+brew install librsvg
+# 或
+brew install imagemagick
+```
+
+### 构建与启动
+
+```bash
+git clone https://github.com/nkbaim/FloatingTodo.git
+cd FloatingTodo
+./scripts/build-app.sh
+```
+
+构建脚本会生成：
+
+- `dist/FloatingTodo-Apple-Silicon.app` 和对应 `.zip`
+- `dist/FloatingTodo-Intel.app` 和对应 `.zip`
+
+按机型启动对应版本：
+
+```bash
+open dist/FloatingTodo-Apple-Silicon.app
+# Intel Mac 使用：open dist/FloatingTodo-Intel.app
+```
+
+只构建一种架构：
+
+```bash
+FLOATINGTODO_ARCHES=arm64 ./scripts/build-app.sh
+# 或 FLOATINGTODO_ARCHES=x86_64 ./scripts/build-app.sh
+```
+
+> ⚠️ **提示：** 当前使用 ad-hoc 签名，不是 Apple Developer ID 签名与公证版本。在其他 Mac 上首次运行时可能需要在“系统设置 → 隐私与安全性”中确认。
+
+## ⚙️ 配置与快捷键
+
+| 项目 | 默认值 |
+| --- | --- |
+| 展开/收起面板 | `⌘⇧Space` |
+| 打开/关闭灵感库 | `⌘⇧I` |
+| 番茄时长 | 25 分钟 |
+| 今日 AI 计划容量 | 180 分钟 |
+| 主题 | 深色 |
+
+两个全局快捷键均可在设置中重新录制。开机自启、已完成统计范围、自动备份目录与主题也可在同一处调整。
+
+### 配置 DeepSeek
+
+1. 打开“设置 → AI”
+2. 输入自己的 DeepSeek API Key
+3. 点击“保存”
+
+AI 功能包括任务识别、子任务拆解和今日计划。所有 AI 结果都需要预览确认后才会改动任务数据。
+
+## 🔐 数据与隐私
+
+- 任务、灵感、番茄记录和偏好保存在本机 WebKit 存储中
+- DeepSeek API Key 保存在本机应用的 WebKit 存储中，不会进入任务导出或自动备份
+- 调用 AI 功能时，必要的任务文本和提示词会发送到 DeepSeek API
+- 自动备份只有在用户主动选择目录后才会启用
+- 项目本身不提供账号、云同步或远程数据库
+
+> 💡 **建议：** 在提交 Issue 或截图前，请确认没有包含私人任务、本地路径或 API Key。
+
+## 🏗️ 技术架构
+
+FloatingTodo 使用原生 AppKit 管理窗口、菜单栏、全局快捷键和文件操作，使用 WKWebView 承载 HTML/CSS/JavaScript 界面。两者通过一层轻量消息桥接交互。
+
+```mermaid
+flowchart LR
+    accTitle: FloatingTodo 本地架构
+    accDescr: 用户通过 AppKit 悬浮窗口使用 WKWebView 界面，数据保存在本地，只有显式请求 AI 时才会访问 DeepSeek
+
+    user(["👤 用户"]) --> appkit["🖥️ AppKit 悬浮窗口"]
+    appkit --> webview["🌐 WKWebView 交互界面"]
+    webview --> local_store[("💾 WebKit 本地存储")]
+    webview --> native_bridge["🔌 原生消息桥接"]
+    native_bridge --> files["📦 JSON 导入、导出与备份"]
+    native_bridge --> deepseek["🧠 DeepSeek API"]
+
+    classDef primary fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a5f
+    classDef data fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef external fill:#fef9c3,stroke:#ca8a04,stroke-width:2px,color:#713f12
+
+    class appkit,webview,native_bridge primary
+    class local_store,files data
+    class deepseek external
+```
+
+| 路径 | 职责 |
+| --- | --- |
+| `Sources/FloatingTodo/main.m` | macOS 应用生命周期、窗口、菜单栏、快捷键与原生桥接 |
+| `Sources/FloatingTodo/Resources/app.js` | 任务、AI、番茄钟、日历、灵感和设置的交互逻辑 |
+| `Sources/FloatingTodo/Resources/index.html` | 界面语义结构与弹窗容器 |
+| `Sources/FloatingTodo/Resources/styles.css` | 主题、悬浮面板和各功能视图的样式 |
+| `Sources/FloatingTodo/Resources/native-bridge.js` | JavaScript 与 AppKit 的消息适配层 |
+| `scripts/build-app.sh` | Apple Silicon/Intel 双架构构建、签名与打包 |
+
+## 🤝 参与贡献
+
+欢迎提交 Issue 和 Pull Request。开始之前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请遵循 [SECURITY.md](SECURITY.md) 中的私密报告流程。
+
+最小验证流程：
+
+```bash
+node --check Sources/FloatingTodo/Resources/app.js
+./scripts/build-app.sh
+codesign --verify --deep --strict dist/FloatingTodo-Apple-Silicon.app
+codesign --verify --deep --strict dist/FloatingTodo-Intel.app
+```
+
+## 🔗 许可证与声明
+
+本项目以 [MIT License](LICENSE) 开源。
+
+FloatingTodo 是一个独立实现的实验性桌面工具，与任何同名产品或第三方服务不存在官方隶属关系。DeepSeek 是可选的外部 API 提供方，使用时需遵守其服务条款和计费规则。[^1]
+
+[^1]: [DeepSeek API Platform](https://platform.deepseek.com/)
+
+---
+
+_Last updated: 2026-07-17 · Maintained by the FloatingTodo contributors_

@@ -1,0 +1,9 @@
+.build/
+dist/
+data/
+video/
+.DS_Store
+*.xcuserstate
+*.zip
+.env
+.env.*

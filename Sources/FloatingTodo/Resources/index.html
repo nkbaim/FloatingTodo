@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>FloatingTodo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="ft-collapsed">
+  <div id="app">
+    <button id="fab" class="fab" type="button" aria-label="展开待办" title="拖动或点击">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5v2h10V8H7Zm0 4v2h10v-2H7Zm0 4v2h7v-2H7Z"/></svg>
+      <span id="badge" class="badge hidden">0</span>
+    </button>
+
+    <main id="panel" class="panel" aria-hidden="true">
+      <header class="panel-header">
+        <div class="header-row">
+          <div>
+            <div class="eyebrow">TODAY'S TASKS</div>
+            <div id="headline" class="headline">暂无任务</div>
+          </div>
+          <div class="header-actions">
+            <button id="openInspiration" class="icon-button gold" type="button" title="灵感库"><svg viewBox="0 0 24 24"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg></button>
+            <button id="openPomodoro" class="icon-button tomato" type="button" title="番茄时钟"><svg class="tomato-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="tomato-fruit" d="M12 6.4c5.3 0 8.7 3.2 8.7 7.4 0 4.7-3.7 7.7-8.7 7.7s-8.7-3-8.7-7.7c0-4.2 3.4-7.4 8.7-7.4Z"/><path class="tomato-leaf" d="m12 8-3.9-2.5 1.2 3.2-3.8.8 3.2 2 3.3-2 3.3 2 3.2-2-3.8-.8 1.2-3.2L12 8Z"/><path class="tomato-stem" d="M11.3 7.2c-.3-2.2.6-4.1 2.8-5.2.2 2-.6 3.9-2.8 5.2Z"/><path class="tomato-shine" d="M7.1 12.4c.5-1.5 1.8-2.5 3.3-2.8" fill="none" stroke-linecap="round"/></svg></button>
+            <button id="openCalendar" class="icon-button" type="button" title="日历视图"><svg viewBox="0 0 24 24"><path d="M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z"/></svg></button>
+            <button id="aiPlanToday" class="icon-button ai" type="button" title="AI 今日计划"><svg viewBox="0 0 24 24"><path d="m12 2 1.45 4.55L18 8l-4.55 1.45L12 14l-1.45-4.55L6 8l4.55-1.45L12 2Zm6 11 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9L18 13ZM6 14l1.2 2.8L10 18l-2.8 1.2L6 22l-1.2-2.8L2 18l2.8-1.2L6 14Z"/></svg></button>
+            <button id="openSettings" class="icon-button" type="button" title="设置"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.477.477 0 00-.59.22L2.74 8.87a.47.47 0 00.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.04.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 00-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><span>工作</span><strong id="workCount" class="blue">0</strong></div>
+          <div class="stat"><span>个人</span><strong id="selfCount" class="orange">0</strong></div>
+          <div class="stat"><span>已完成</span><strong id="doneCount" class="green">0</strong></div>
+        </div>
+
+        <section id="mitSection" class="mit-section">
+          <div class="section-label gold-text">★ 最重要的事</div>
+          <div class="mit-input-row">
+            <textarea id="mitInput" rows="1" maxlength="160" placeholder="新建重点，或在任务上点 ★…"></textarea>
+            <button id="clearMitInput" class="plain-button" type="button" title="清空">×</button>
+          </div>
+          <div id="mitList" class="mit-list"></div>
+        </section>
+      </header>
+
+      <nav class="tabs" aria-label="任务分类">
+        <button class="tab active all" data-tab="all" type="button">📋 全部 <span id="allBadge">0</span></button>
+        <button class="tab work" data-tab="work" type="button">💼 工作 <span id="workBadge">0</span></button>
+        <button class="tab self" data-tab="self" type="button">🌿 个人 <span id="selfBadge">0</span></button>
+      </nav>
+
+      <div id="todoInputRow" class="todo-input-row">
+        <input id="todoInput" maxlength="300" placeholder="一句话添加任务，AI 识别分类和时间…">
+        <button id="aiAddTodo" class="add-button ai" type="button" aria-label="AI 识别并添加任务" title="AI 识别任务">✦</button>
+        <button id="addTodo" class="add-button work hidden" type="button" aria-label="添加任务"><svg viewBox="0 0 24 24"><path d="M19 11h-6V5h-2v6H5v2h6v6h2v-6h6z"/></svg></button>
+      </div>
+
+      <section id="aiPlanCard" class="ai-plan-card hidden">
+        <div class="ai-plan-card-head"><div><strong>✦ 今日 AI 计划</strong><small id="aiPlanMeta"></small></div><button id="clearAIPlan" type="button">清除</button></div>
+        <ol id="aiPlanList"></ol>
+      </section>
+
+      <section id="todoList" class="todo-list" aria-live="polite"></section>
+
+      <footer class="panel-footer">
+        <span id="footerInfo">0 项待办</span>
+        <div>
+          <button id="toggleDone" class="link-button hidden" type="button">展开已完成</button>
+          <button id="clearDone" class="link-button" type="button">清除已完成</button>
+        </div>
+      </footer>
+    </main>
+
+    <section id="inspirationOverlay" class="overlay" aria-hidden="true">
+      <div class="modal inspiration-modal">
+        <header class="modal-header warm">
+          <div class="modal-title-wrap">
+            <span class="modal-icon warm"><svg viewBox="0 0 24 24"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg></span>
+            <div><h1>灵感库</h1><p id="inspirationSubtitle">随时记录，随时回看</p></div>
+          </div>
+          <button class="close-button" data-close="inspiration" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+        </header>
+        <div class="inspiration-compose">
+          <textarea id="inspirationInput" rows="3" maxlength="1000" placeholder="记录一个灵感、想法或创意…"></textarea>
+          <div class="compose-footer">
+            <div id="inspirationTags" class="tag-row">
+              <button class="tag-button active" data-tag="idea" type="button">💡 想法</button>
+              <button class="tag-button" data-tag="product" type="button">🚀 产品</button>
+              <button class="tag-button" data-tag="life" type="button">🌱 生活</button>
+              <button class="tag-button" data-tag="other" type="button">✦ 其他</button>
+            </div>
+            <button id="saveInspiration" class="primary-button warm" type="button">＋ 记录</button>
+          </div>
+        </div>
+        <div class="inspiration-tools">
+          <input id="inspirationSearch" placeholder="搜索灵感…">
+          <div id="inspirationFilters" class="filter-row">
+            <button class="filter-button active" data-filter="all" type="button">全部</button>
+            <button class="filter-button" data-filter="idea" type="button">💡</button>
+            <button class="filter-button" data-filter="product" type="button">🚀</button>
+            <button class="filter-button" data-filter="life" type="button">🌱</button>
+            <button class="filter-button" data-filter="other" type="button">✦</button>
+          </div>
+        </div>
+        <div id="inspirationList" class="inspiration-list"></div>
+        <footer class="modal-footer">
+          <span id="inspirationInfo">0 条灵感</span>
+          <button id="exportInspirations" class="link-button" type="button">⇩ 导出灵感</button>
+        </footer>
+      </div>
+    </section>
+
+    <section id="aiOverlay" class="overlay" aria-hidden="true">
+      <div class="modal ai-modal">
+        <header class="modal-header ai-header">
+          <div class="modal-title-wrap"><span class="modal-icon ai">✦</span><div><h1 id="aiPreviewTitle">DeepSeek AI</h1><p id="aiPreviewSubtitle">结果确认后才会写入</p></div></div>
+          <button class="close-button" data-close="ai" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+        </header>
+        <div class="ai-preview-body">
+          <div id="aiLoading" class="ai-loading"><span>✦</span><strong>DeepSeek 正在分析…</strong><small>通常需要几秒钟</small></div>
+          <div id="aiPreviewContent" class="ai-preview-content hidden"></div>
+          <p id="aiPreviewError" class="ai-preview-error hidden"></p>
+        </div>
+        <footer class="modal-footer ai-preview-footer">
+          <button class="settings-action" data-close="ai" type="button">取消</button>
+          <button id="aiConfirm" class="primary-button ai-confirm" type="button" disabled>确认</button>
+        </footer>
+      </div>
+    </section>
+
+    <section id="pomodoroOverlay" class="overlay" aria-hidden="true">
+      <div class="modal pomodoro-modal">
+        <header class="modal-header pomodoro-header">
+          <div class="modal-title-wrap">
+            <span class="modal-icon tomato"><svg class="tomato-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="tomato-fruit" d="M12 6.4c5.3 0 8.7 3.2 8.7 7.4 0 4.7-3.7 7.7-8.7 7.7s-8.7-3-8.7-7.7c0-4.2 3.4-7.4 8.7-7.4Z"/><path class="tomato-leaf" d="m12 8-3.9-2.5 1.2 3.2-3.8.8 3.2 2 3.3-2 3.3 2 3.2-2-3.8-.8 1.2-3.2L12 8Z"/><path class="tomato-stem" d="M11.3 7.2c-.3-2.2.6-4.1 2.8-5.2.2 2-.6 3.9-2.8 5.2Z"/><path class="tomato-shine" d="M7.1 12.4c.5-1.5 1.8-2.5 3.3-2.8" fill="none" stroke-linecap="round"/></svg></span>
+            <div><h1>番茄时钟</h1><p>一次只专注于一件事</p></div>
+          </div>
+          <button class="close-button" data-close="pomodoro" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+        </header>
+
+        <div class="pomodoro-body">
+          <section class="pomodoro-focus-stage">
+            <div class="pomodoro-task-picker">
+              <p class="pomodoro-task-label">本次专注事项</p>
+              <div class="pomodoro-task-wheel-frame">
+                <div id="pomodoroTodoWheel" class="pomodoro-task-wheel" role="listbox" aria-label="选择本次专注的 Todo" tabindex="0">
+                  <div id="pomodoroTodoWheelList" class="pomodoro-task-wheel-list"></div>
+                </div>
+              </div>
+              <select id="pomodoroTodo" class="pomodoro-native-select" aria-hidden="true" tabindex="-1">
+                <option value="">不关联 Todo</option>
+              </select>
+            </div>
+
+            <div class="pomodoro-clock-card">
+              <div id="pomodoroRing" class="pomodoro-ring" style="--pomodoro-progress:0%">
+                <strong id="pomodoroTime">25:00</strong>
+                <span>保持专注，完成这一件事</span>
+              </div>
+              <div class="pomodoro-duration-picker">
+                <div class="pomodoro-duration-readout"><span>专注时长</span><strong id="pomodoroDurationLabel">25 分钟</strong></div>
+                <label class="pomodoro-duration-slider">
+                  <input id="pomodoroDuration" type="range" min="5" max="120" step="5" value="25" aria-label="专注时长">
+                </label>
+                <div class="pomodoro-duration-hints"><b>5 分钟</b><span>拖动调整</span><b>120 分钟</b></div>
+              </div>
+              <p id="pomodoroStatus">准备好后开始专注</p>
+              <div class="pomodoro-actions">
+                <button id="pomodoroStart" class="primary-button pomodoro-primary" type="button">开始专注</button>
+                <button id="pomodoroReset" class="pomodoro-secondary" type="button" disabled aria-label="重置" title="重置">↺</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="pomodoro-bottom-sheet">
+            <div class="pomodoro-stats">
+              <div class="tomato-stat"><svg class="tomato-mark tomato-stat-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="tomato-fruit" d="M12 6.4c5.3 0 8.7 3.2 8.7 7.4 0 4.7-3.7 7.7-8.7 7.7s-8.7-3-8.7-7.7c0-4.2 3.4-7.4 8.7-7.4Z"/><path class="tomato-leaf" d="m12 8-3.9-2.5 1.2 3.2-3.8.8 3.2 2 3.3-2 3.3 2 3.2-2-3.8-.8 1.2-3.2L12 8Z"/><path class="tomato-stem" d="M11.3 7.2c-.3-2.2.6-4.1 2.8-5.2.2 2-.6 3.9-2.8 5.2Z"/><path class="tomato-shine" d="M7.1 12.4c.5-1.5 1.8-2.5 3.3-2.8" fill="none" stroke-linecap="round"/></svg><span>今日收获</span><strong id="todayPomodoros">0</strong><small>个番茄</small></div>
+              <div><span>今日专注</span><strong id="todayFocusMinutes">0</strong><small>分钟</small></div>
+              <div><span>累计收获</span><strong id="totalPomodoros">0</strong><small>个番茄</small></div>
+            </div>
+
+            <section class="pomodoro-section">
+              <h2>专注氛围</h2>
+              <div id="pomodoroNoises" class="noise-picker">
+                <button class="active" data-noise="none" type="button"><span>◌</span>静音</button>
+                <button data-noise="forest" type="button"><span>♧</span>午夜森林</button>
+                <button data-noise="rain" type="button"><span>☂</span>节奏雨声</button>
+                <button data-noise="thunder" type="button"><span>ϟ</span>雷雨声</button>
+              </div>
+            </section>
+
+            <section class="pomodoro-section pomodoro-history-section">
+              <h2>最近完成</h2>
+              <div id="pomodoroHistory" class="pomodoro-history"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="calendarOverlay" class="overlay" aria-hidden="true">
+      <div class="modal calendar-modal">
+        <header class="modal-header">
+          <div class="modal-title-wrap">
+            <span class="modal-icon"><svg viewBox="0 0 24 24"><path d="M20 3h-1V1h-2v2H7V1H5v2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 18H4V8h16v13z"/></svg></span>
+            <div><h1>日历视图</h1><p id="calendarSubtitle">按时间查看待办事项</p></div>
+          </div>
+          <div class="calendar-header-actions">
+            <div id="calendarCategories" class="segmented compact">
+              <button class="active" data-category="all" type="button">全部</button>
+              <button data-category="work" type="button">💼</button>
+              <button data-category="self" type="button">🌿</button>
+            </div>
+            <button class="close-button" data-close="calendar" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+          </div>
+        </header>
+        <div class="calendar-nav">
+          <div class="calendar-nav-buttons">
+            <button id="calendarPrev" type="button">‹</button>
+            <button id="calendarToday" type="button">今天</button>
+            <button id="calendarNext" type="button">›</button>
+          </div>
+          <strong id="calendarTitle"></strong>
+          <div id="calendarViews" class="segmented">
+            <button class="active" data-view="month" type="button">月</button>
+            <button data-view="week" type="button">周</button>
+            <button data-view="day" type="button">日</button>
+          </div>
+        </div>
+        <div id="calendarBody" class="calendar-body"></div>
+        <footer class="modal-footer calendar-footer">
+          <div class="legend"><span class="work">● 工作</span><span class="self">● 个人</span><span class="migrated" title="前一天未完成，自动带到今天继续办理">○ 跨日续办</span><span class="done">◌ 已完成</span></div>
+          <span id="calendarInfo">0 项任务</span>
+        </footer>
+      </div>
+    </section>
+
+    <section id="settingsOverlay" class="overlay" aria-hidden="true">
+      <div class="modal settings-modal">
+        <header class="modal-header">
+          <div class="modal-title-wrap"><span class="modal-icon"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.477.477 0 00-.59.22L2.74 8.87a.47.47 0 00.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.04.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 00-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></span><h1>设置</h1></div>
+          <button class="close-button" data-close="settings" type="button" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+        </header>
+        <div class="settings-body">
+          <h2>主题</h2>
+          <div id="themePicker" class="theme-picker">
+            <button class="theme-card active" data-theme="dark" type="button"><span class="theme-preview dark"></span><span>深色</span></button>
+            <button class="theme-card" data-theme="light" type="button"><span class="theme-preview light"></span><span>浅色</span></button>
+            <button class="theme-card" data-theme="dracula" type="button"><span class="theme-preview dracula"></span><span>Dracula</span></button>
+          </div>
+
+          <h2>快捷键</h2>
+          <div class="setting-row"><div><strong>展开 / 收起面板</strong><small>点击右侧后按下新组合键</small></div><button id="shortcutPanel" class="shortcut-button" data-shortcut="togglePanel" type="button">⌘ ⇧ Space</button></div>
+          <div class="setting-row"><div><strong>打开 / 关闭灵感库</strong><small>点击右侧后按下新组合键</small></div><button id="shortcutInspiration" class="shortcut-button" data-shortcut="toggleInspo" type="button">⌘ ⇧ I</button></div>
+          <div class="setting-row"><div><strong>重置快捷键</strong><small>恢复为默认组合键</small></div><button id="resetShortcuts" class="settings-action" type="button">重置</button></div>
+          <p id="shortcutStatus" class="settings-message"></p>
+
+          <h2>功能</h2>
+          <label class="setting-row"><div><strong>最重要的事</strong><small>在顶部显示今日专注目标</small></div><input id="showMit" type="checkbox" checked></label>
+          <label class="setting-row"><div><strong>开机自启</strong><small>登录 macOS 后自动运行</small></div><input id="autoLaunch" type="checkbox"></label>
+          <label class="setting-row"><div><strong>已完成统计范围</strong><small>0 表示统计全部</small></div><input id="doneDays" class="number-input" type="number" min="0" max="365" value="0"></label>
+
+          <h2>AI</h2>
+          <div class="ai-key-setting">
+            <div><strong>DeepSeek API Key</strong><small id="deepSeekKeyHint">尚未配置，仅保存在本机应用配置</small></div>
+            <div class="ai-key-controls">
+              <input id="deepSeekApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+              <button id="saveDeepSeekKey" class="settings-action" type="button">保存</button>
+              <button id="clearDeepSeekKey" class="settings-action danger hidden" type="button">移除</button>
+            </div>
+          </div>
+          <p id="deepSeekStatus" class="settings-message"></p>
+
+          <h2>数据</h2>
+          <div class="setting-row backup-row">
+            <div><strong>自动备份</strong><small id="backupPath">尚未选择备份文件夹</small></div>
+            <div class="setting-actions">
+              <button id="chooseBackupFolder" class="settings-action" type="button">选择文件夹</button>
+              <button id="disableBackup" class="settings-action danger hidden" type="button">关闭</button>
+            </div>
+          </div>
+          <p id="backupStatus" class="settings-message"></p>
+          <div class="setting-row">
+            <div><strong>导出任务</strong><small>将全部 Todo 导出为 JSON</small></div>
+            <button id="exportTodos" class="settings-action" type="button">导出 JSON</button>
+          </div>
+          <div class="setting-row">
+            <div><strong>导入数据</strong><small>支持任务、灵感和完整备份 JSON</small></div>
+            <button id="importData" class="settings-action" type="button">选择 JSON</button>
+          </div>
+          <p id="importStatus" class="settings-message"></p>
+          <p id="settingsMessage" class="settings-message"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="native-bridge.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
