@@ -724,7 +724,14 @@
 
   const isOverdue = todo => Boolean(todo.deadlineAt && !todo.done && new Date(todo.deadlineAt).getTime() < Date.now());
   const taskFor = (scope, id) => (scope === 'mit' ? state.mitTodos : state.todos).find(todo => todo.id === id);
-  const renderScope = scope => scope === 'mit' ? renderMit() : renderTodos();
+  const renderScope = scope => {
+    if (scope === 'mit') {
+      renderMit();
+      return;
+    }
+    renderMit();
+    renderTodos();
+  };
 
   function refreshOverdueIndicators() {
     $$('[data-todo-id][data-todo-scope]').forEach(row => {
@@ -1122,6 +1129,7 @@
   function deleteTodo(id) {
     state.todos = state.todos.filter(todo => todo.id !== id);
     saveState();
+    renderMit();
     renderTodos();
   }
 
@@ -1134,6 +1142,7 @@
     const adjustedTarget = state.todos.findIndex(todo => todo.id === targetID);
     state.todos.splice(adjustedTarget + 1, 0, source);
     saveState();
+    renderMit();
     renderTodos();
   }
 
@@ -1150,6 +1159,7 @@
       const value = input.value.trim();
       if (!cancel && value) todo.text = value;
       saveState();
+      renderMit();
       renderTodos();
     };
     input.addEventListener('blur', () => finish(false), { once: true });
@@ -1178,6 +1188,7 @@
         todo.doneAt = nowISO();
       }
       saveState();
+      renderMit();
       renderTodos();
     };
     input.addEventListener('blur', finish, { once: true });
@@ -1210,7 +1221,7 @@
       const row = document.createElement('div');
       row.className = `mit-item ${todo.done ? 'done' : ''} ${isOverdue(todo) ? 'overdue' : ''}`;
       row.dataset.todoId = todo.id;
-      row.dataset.todoScope = 'todo';
+      row.dataset.todoScope = 'mitTodo';
       const check = document.createElement('button');
       check.className = 'check';
       check.type = 'button';
@@ -1224,10 +1235,10 @@
       text.textContent = todo.text;
       const meta = document.createElement('div');
       meta.className = 'todo-meta';
-      meta.append(makeDeadlineButton(todo, 'todo', block));
+      meta.append(makeDeadlineButton(todo, 'mitTodo', block));
       content.append(text, meta);
-      const aiSubtask = makeAISubtaskButton(todo, 'todo');
-      const addSubtask = makeSubtaskButton(todo, 'todo', block);
+      const aiSubtask = makeAISubtaskButton(todo, 'mitTodo');
+      const addSubtask = makeSubtaskButton(todo, 'mitTodo', block);
       const remove = document.createElement('button');
       remove.className = 'delete-mini';
       remove.type = 'button';
@@ -1241,7 +1252,7 @@
       });
       row.append(check, content, aiSubtask, addSubtask, remove);
       block.append(row);
-      appendSubtasks(block, todo, 'todo');
+      appendSubtasks(block, todo, 'mitTodo');
       list.append(block);
     });
     renderPomodoroTodoOptions();
@@ -1927,6 +1938,7 @@
       ? state.todos.filter(todo => !todo.done)
       : state.todos.filter(todo => !(todo.done && todo.cat === activeTab));
     saveState();
+    renderMit();
     renderTodos();
   });
   $('#exportTodos').addEventListener('click', () => exportJSON({ exportedAt: nowISO(), todos: state.todos }, `floatingtodo-${todayKey()}.json`));
