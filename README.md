@@ -22,10 +22,7 @@ _Figure 1: 悬浮主面板，演示数据均为虚构任务。_
 
 ## ⬇️ 下载
 
-前往 [GitHub Releases](https://github.com/nkbaim/FloatingTodo/releases/latest) 下载对应机型的公开版：
-
-- Apple Silicon：`FloatingTodo-mac-arm64-public.zip`
-- Intel Mac：`FloatingTodo-mac-x86-public.zip`
+前往 [GitHub Releases](https://github.com/nkbaim/FloatingTodo/releases/latest)，根据 Mac 的处理器选择 Apple Silicon 或 Intel 安装包。
 
 下载包使用 ad-hoc 签名，首次运行时 macOS 可能要求在“系统设置 → 隐私与安全性”中确认。
 
@@ -97,6 +94,36 @@ AI 会结合截止时间、逾期状态、重点标记、当前进度和剩余�
 4. 大任务只分配今日可执行的时间片段，不伪装能在一天内全部完成
 5. 生成结果先进入预览，用户确认后才写入今日计划
 
+## 🍎 苹果日历与提醒事项双向同步
+
+FloatingTodo 通过 macOS EventKit 同步苹果“提醒事项”。在 macOS 15 Sequoia 或更高版本中，提醒事项可以直接显示在系统“日历”里，因此任务既能在 FloatingTodo 中管理，也能进入苹果原生的日期与提醒工作流。
+
+### 会同步什么
+
+- 读取所有可访问的提醒事项列表
+- 双向同步标题、截止日期与时间、完成状态和删除状态
+- 在苹果端修改提醒事项后，自动更新 FloatingTodo 中的对应任务
+- 从 FloatingTodo 新建的任务写入专属 `FloatingTodo` 提醒事项列表
+- 苹果原有提醒继续留在原列表，不会被统一移动
+- 使用提醒事项唯一 ID 匹配，避免同步过程重复创建同一任务
+
+### 不会同步什么
+
+- 会议、行程、生日等普通日历事件
+- 跨日续办生成的历史归档记录
+- 往日的“制定今日工作计划”记录
+
+这些历史记录仍保留在 FloatingTodo 中，但不会反复出现在苹果提醒事项里。
+
+### 如何启用
+
+1. 打开 FloatingTodo 的“设置 → 功能”
+2. 启用“苹果日历提醒事项”
+3. 在系统提示中允许 FloatingTodo 访问提醒事项
+4. macOS 15 或更高版本可在“日历”侧栏勾选“计划提醒事项”
+
+macOS 13–14 可以与“提醒事项”应用双向同步，但系统“日历”本身不会显示提醒事项。关闭同步不会删除苹果端已经存在的内容；若曾拒绝权限，可前往“系统设置 → 隐私与安全性 → 提醒事项”重新授权。
+
 ### 跨日续办是什么
 
 每天首次运行时，前一天未完成的任务会保留一条历史记录，并在当天生成可继续处理的新记录。日历中会使用“跨日续办”标记区分，历史记录不会被错算为已完成。
@@ -108,7 +135,7 @@ AI 会结合截止时间、逾期状态、重点标记、当前进度和剩余�
 | ![番茄时钟中的任务选择、时长调节、专注统计和环境音](docs/images/floatingtodo-pomodoro.png) | ![FloatingTodo 月历视图，以颜色区分工作与个人任务](docs/images/floatingtodo-calendar.png) |
 | 5–120 分钟、关联任务与专注记录 | 月/周/日切换与跨日续办标记 |
 
-公开版内置的“午夜森林”、“节奏雨声”和“雷雨声”为项目自行程序化合成的环境音，可通过 `scripts/generate-ambient-audio.sh` 重新生成。私有版可从不纳入 Git 的 `data/private-audio-backup/` 读取本机音频。
+内置的“午夜森林”、“节奏雨声”和“雷雨声”为项目自行程序化合成的环境音，可通过 `scripts/generate-ambient-audio.sh` 重新生成。
 
 ## 🚀 从源码构建
 
@@ -136,34 +163,13 @@ cd FloatingTodo
 ./scripts/build-app.sh
 ```
 
-若本机存在 `data/private-audio-backup/forest.m4a`、`rain.m4a` 和 `thunder.m4a`，构建脚本会生成：
-
-- `dist/FloatingTodo-mac-arm64-public.app` 和对应 `.zip`
-- `dist/FloatingTodo-mac-x86-public.app` 和对应 `.zip`
-- `dist/FloatingTodo-mac-arm64-private.app` 和对应 `.zip`
-- `dist/FloatingTodo-mac-x86-private.app` 和对应 `.zip`
-
-公开版使用仓库内的合成环境音；私有版使用 `data/private-audio-backup/` 中的本机音频。全新克隆若没有私有音频，只生成两个公开版。
-
-按机型启动对应版本：
-
-```bash
-open dist/FloatingTodo-mac-arm64-public.app
-# Intel Mac 使用：open dist/FloatingTodo-mac-x86-public.app
-```
+构建产物会写入 `dist/`，分别提供 Apple Silicon 和 Intel 架构的 `.app` 与 `.zip`。
 
 只构建一种架构：
 
 ```bash
 FLOATINGTODO_ARCHES=arm64 ./scripts/build-app.sh
 # 或 FLOATINGTODO_ARCHES=x86_64 ./scripts/build-app.sh
-```
-
-只构建指定渠道，或指定其他私有音频目录：
-
-```bash
-FLOATINGTODO_CHANNELS=public ./scripts/build-app.sh
-FLOATINGTODO_CHANNELS=private FLOATINGTODO_PRIVATE_AUDIO_DIR=/path/to/audio ./scripts/build-app.sh
 ```
 
 > ⚠️ **提示：** 当前使用 ad-hoc 签名，不是 Apple Developer ID 签名与公证版本。在其他 Mac 上首次运行时可能需要在“系统设置 → 隐私与安全性”中确认。
@@ -179,16 +185,6 @@ FLOATINGTODO_CHANNELS=private FLOATINGTODO_PRIVATE_AUDIO_DIR=/path/to/audio ./sc
 | 主题 | 深色 |
 
 两个全局快捷键均可在设置中重新录制。开机自启、已完成统计范围、自动备份目录与主题也可在同一处调整。
-
-### 同步苹果日历中的提醒事项
-
-1. 打开“设置 → 功能”，启用“苹果日历提醒事项”
-2. 在系统权限提示中允许 FloatingTodo 访问提醒事项
-3. 应用会读取所有提醒事项列表，并创建或复用名为“FloatingTodo”的列表存放新任务
-
-所有提醒事项列表中的标题、截止时间、完成状态和删除状态会与 FloatingTodo 双向同步；已有提醒会保留在原列表，FloatingTodo 新建的任务写入专属列表。普通会议和日历事件不会导入。跨日续办产生的自动归档记录和往日的“制定今日工作计划”只保留在 FloatingTodo 历史中，不会在系统提醒事项里重复出现。没有截止时间的新任务会先以创建日期作为全天提醒，确保它能出现在系统日历中。在 macOS 15 Sequoia 或更高版本中，还需要在日历侧栏勾选“计划提醒事项”；macOS 13–14 可与“提醒事项”应用同步，但系统日历不会显示提醒事项。
-
-关闭同步不会删除系统中已经创建的提醒事项。若曾拒绝授权，可前往“系统设置 → 隐私与安全性 → 提醒事项”重新允许访问。
 
 ### 配置 DeepSeek
 
@@ -242,7 +238,7 @@ flowchart LR
 | `Sources/FloatingTodo/Resources/index.html` | 界面语义结构与弹窗容器 |
 | `Sources/FloatingTodo/Resources/styles.css` | 主题、悬浮面板和各功能视图的样式 |
 | `Sources/FloatingTodo/Resources/native-bridge.js` | JavaScript 与 AppKit 的消息适配层 |
-| `scripts/build-app.sh` | Apple Silicon/Intel、公开/私有四版本构建、签名与打包 |
+| `scripts/build-app.sh` | Apple Silicon/Intel 双架构构建、签名与打包 |
 
 ## 🤝 参与贡献
 
@@ -253,10 +249,6 @@ flowchart LR
 ```bash
 node --check Sources/FloatingTodo/Resources/app.js
 ./scripts/build-app.sh
-codesign --verify --deep --strict dist/FloatingTodo-mac-arm64-public.app
-codesign --verify --deep --strict dist/FloatingTodo-mac-x86-public.app
-codesign --verify --deep --strict dist/FloatingTodo-mac-arm64-private.app
-codesign --verify --deep --strict dist/FloatingTodo-mac-x86-private.app
 ```
 
 ## 🔗 许可证与声明
