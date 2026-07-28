@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <EventKit/EventKit.h>
 #import <WebKit/WebKit.h>
 
 @interface NSObject (FTSMAppServiceCompatibility)
@@ -54,6 +55,10 @@ static CGFloat FTRectArea(NSRect rect) {
 }
 
 static NSString *const FTBackupFolderKey = @"backupFolder";
+static NSString *const FTReminderCalendarIdentifierKey = @"reminderCalendarIdentifier";
+static NSString *const FTReminderCalendarTitle = @"FloatingTodo";
+static NSString *const FTReminderIDPrefix = @"FloatingTodo-ID:";
+static NSString *const FTReminderCategoryPrefix = @"FloatingTodo-Category:";
 
 static UInt32 FTKeyCodeForShortcut(NSDictionary *shortcut) {
     NSString *code = [shortcut[@"code"] isKindOfClass:NSString.class] ? shortcut[@"code"] : @"";
@@ -101,10 +106,63 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     return array.length >= 2 ? [array substringWithRange:NSMakeRange(1, array.length - 2)] : @"\"\"";
 }
 
+static NSString *FTISODateString(NSDate *date) {
+    if (date == nil) return @"";
+    static NSISO8601DateFormatter *formatter;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        formatter = [NSISO8601DateFormatter new];
+        formatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+    });
+    return [formatter stringFromDate:date] ?: @"";
+}
+
+static NSDate *FTDateFromISOValue(id value) {
+    if (![value isKindOfClass:NSString.class] || [value length] == 0) return nil;
+    static NSISO8601DateFormatter *fractionalFormatter;
+    static NSISO8601DateFormatter *plainFormatter;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        fractionalFormatter = [NSISO8601DateFormatter new];
+        fractionalFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+        plainFormatter = [NSISO8601DateFormatter new];
+        plainFormatter.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+    });
+    return [fractionalFormatter dateFromString:value] ?: [plainFormatter dateFromString:value];
+}
+
+static NSString *FTReminderMetadataValue(NSString *notes, NSString *prefix) {
+    for (NSString *line in [notes ?: @"" componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        if ([line hasPrefix:prefix]) {
+            return [[line substringFromIndex:prefix.length] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        }
+    }
+    return @"";
+}
+
+static NSString *FTReminderNotesWithMetadata(NSString *notes, NSString *localID, NSString *category) {
+    NSMutableArray<NSString *> *contentLines = [NSMutableArray array];
+    for (NSString *line in [notes ?: @"" componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        if ([line hasPrefix:FTReminderIDPrefix] || [line hasPrefix:FTReminderCategoryPrefix]) continue;
+        [contentLines addObject:line];
+    }
+    NSString *content = [[contentLines componentsJoinedByString:@"\n"]
+        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    if (content.length) [parts addObject:content];
+    if (localID.length) {
+        [parts addObject:[NSString stringWithFormat:@"%@ %@", FTReminderIDPrefix, localID]];
+        [parts addObject:[NSString stringWithFormat:@"%@ %@", FTReminderCategoryPrefix,
+            [category isEqualToString:@"self"] ? @"self" : @"work"]];
+    }
+    return [parts componentsJoinedByString:@"\n\n"];
+}
+
 @interface FTAppDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 @property(nonatomic, strong) NSStatusItem *statusItem;
 @property(nonatomic, strong) FTFloatingPanel *floatingWindow;
 @property(nonatomic, strong) WKWebView *webView;
+@property(nonatomic, strong) EKEventStore *eventStore;
 @property(nonatomic, copy) NSString *layoutMode;
 @end
 
@@ -118,6 +176,11 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     (void)notification;
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     self.layoutMode = @"collapsed";
+    self.eventStore = [EKEventStore new];
+    [NSNotificationCenter.defaultCenter addObserver:self
+        selector:@selector(reminderStoreChanged:)
+        name:EKEventStoreChangedNotification
+        object:self.eventStore];
     [self configureWebView];
     [self configureWindow];
     [self configureMenuBar];
@@ -129,7 +192,13 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     (void)notification;
     [self persistWindowAnchor];
     [self unregisterHotKeys];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     if (_hotKeyHandler != NULL) RemoveEventHandler(_hotKeyHandler);
+}
+
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    (void)notification;
+    [self reminderStoreChanged:notification];
 }
 
 - (void)configureWebView {
@@ -151,7 +220,14 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     if (indexURL == nil) {
         [NSException raise:@"MissingResource" format:@"Missing index.html resource"];
     }
-    [self.webView loadFileURL:indexURL allowingReadAccessToURL:indexURL.URLByDeletingLastPathComponent];
+    NSSet *cacheTypes = [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, nil];
+    [configuration.websiteDataStore removeDataOfTypes:cacheTypes
+        modifiedSince:NSDate.distantPast
+        completionHandler:^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.webView loadFileURL:indexURL allowingReadAccessToURL:indexURL.URLByDeletingLastPathComponent];
+            });
+        }];
 }
 
 - (void)configureWindow {
@@ -221,6 +297,7 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     (void)navigation;
     [self updateJavaScriptPosition];
     [self notifyBackupFolder];
+    [self notifyReminderAccessStatusWithRequestID:@""];
 }
 
 - (void)userContentController:(WKUserContentController *)userContentController didReceiveScriptMessage:(WKScriptMessage *)message {
@@ -266,6 +343,17 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     } else if ([type isEqualToString:@"backupData"]) {
         NSString *content = [payload[@"content"] isKindOfClass:NSString.class] ? payload[@"content"] : nil;
         if (content != nil) [self writeBackupContent:content];
+    } else if ([type isEqualToString:@"reminderAccessStatus"]) {
+        NSString *requestID = [payload[@"requestID"] isKindOfClass:NSString.class] ? payload[@"requestID"] : @"";
+        [self notifyReminderAccessStatusWithRequestID:requestID];
+    } else if ([type isEqualToString:@"requestReminderAccess"]) {
+        NSString *requestID = [payload[@"requestID"] isKindOfClass:NSString.class] ? payload[@"requestID"] : @"";
+        [self requestReminderAccessWithRequestID:requestID];
+    } else if ([type isEqualToString:@"syncReminders"]) {
+        NSString *requestID = [payload[@"requestID"] isKindOfClass:NSString.class] ? payload[@"requestID"] : @"";
+        NSArray *todos = [payload[@"todos"] isKindOfClass:NSArray.class] ? payload[@"todos"] : @[];
+        NSArray *deletedItems = [payload[@"deletedItems"] isKindOfClass:NSArray.class] ? payload[@"deletedItems"] : @[];
+        [self syncRemindersWithRequestID:requestID todos:todos deletedItems:deletedItems];
     } else if ([type isEqualToString:@"callDeepSeek"]) {
         NSString *requestID = [payload[@"requestID"] isKindOfClass:NSString.class] ? payload[@"requestID"] : @"";
         NSArray *messages = [payload[@"messages"] isKindOfClass:NSArray.class] ? payload[@"messages"] : @[];
@@ -349,6 +437,310 @@ static NSString *FTJavaScriptLiteral(NSString *value) {
     CGFloat y = NSMaxY(main.frame) - NSMaxY(frame);
     NSString *script = [NSString stringWithFormat:@"window.__ftNativeUpdatePosition && window.__ftNativeUpdatePosition(%.3f, %.3f)", x, y];
     [self.webView evaluateJavaScript:script completionHandler:nil];
+}
+
+- (BOOL)hasReminderFullAccess {
+    EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeReminder];
+    if (@available(macOS 14.0, *)) return status == EKAuthorizationStatusFullAccess;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return status == EKAuthorizationStatusAuthorized;
+#pragma clang diagnostic pop
+}
+
+- (NSString *)reminderAccessStatusName {
+    EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:EKEntityTypeReminder];
+    if (status == EKAuthorizationStatusNotDetermined) return @"notDetermined";
+    if (status == EKAuthorizationStatusRestricted) return @"restricted";
+    if (status == EKAuthorizationStatusDenied) return @"denied";
+    return [self hasReminderFullAccess] ? @"fullAccess" : @"denied";
+}
+
+- (void)sendReminderResultForRequestID:(NSString *)requestID result:(NSDictionary *)result error:(NSString *)error {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSData *data = [NSJSONSerialization dataWithJSONObject:result ?: @{} options:0 error:nil];
+        NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"{}";
+        NSString *script = [NSString stringWithFormat:
+            @"window.__ftNativeReminderResult && window.__ftNativeReminderResult(%@, %@, %@)",
+            FTJavaScriptLiteral(requestID ?: @""),
+            json ?: @"{}",
+            FTJavaScriptLiteral(error ?: @"")
+        ];
+        [self.webView evaluateJavaScript:script completionHandler:nil];
+    });
+}
+
+- (void)notifyReminderAccessStatusWithRequestID:(NSString *)requestID {
+    NSDictionary *result = @{
+        @"kind": @"status",
+        @"status": [self reminderAccessStatusName],
+        @"granted": @([self hasReminderFullAccess]),
+        @"listName": FTReminderCalendarTitle
+    };
+    [self sendReminderResultForRequestID:requestID result:result error:@""];
+}
+
+- (void)requestReminderAccessWithRequestID:(NSString *)requestID {
+    void (^completion)(BOOL, NSError *) = ^(BOOL granted, NSError *error) {
+        NSDictionary *result = @{
+            @"kind": @"status",
+            @"status": granted ? @"fullAccess" : [self reminderAccessStatusName],
+            @"granted": @(granted),
+            @"listName": FTReminderCalendarTitle
+        };
+        [self sendReminderResultForRequestID:requestID
+            result:result
+            error:error.localizedDescription ?: @""];
+    };
+    if (@available(macOS 14.0, *)) {
+        [self.eventStore requestFullAccessToRemindersWithCompletion:completion];
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [self.eventStore requestAccessToEntityType:EKEntityTypeReminder completion:completion];
+#pragma clang diagnostic pop
+    }
+}
+
+- (void)reminderStoreChanged:(NSNotification *)notification {
+    (void)notification;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSString *script = @"window.__ftNativeReminderStoreChanged && window.__ftNativeReminderStoreChanged()";
+        [self.webView evaluateJavaScript:script completionHandler:nil];
+    });
+}
+
+- (EKCalendar *)floatingTodoReminderCalendarCreatingIfNeeded:(BOOL)create error:(NSError **)error {
+    NSArray<EKCalendar *> *calendars = [self.eventStore calendarsForEntityType:EKEntityTypeReminder];
+    NSString *savedIdentifier = [NSUserDefaults.standardUserDefaults stringForKey:FTReminderCalendarIdentifierKey];
+    for (EKCalendar *calendar in calendars) {
+        if ((savedIdentifier.length && [calendar.calendarIdentifier isEqualToString:savedIdentifier])
+            || [calendar.title isEqualToString:FTReminderCalendarTitle]) {
+            [NSUserDefaults.standardUserDefaults setObject:calendar.calendarIdentifier forKey:FTReminderCalendarIdentifierKey];
+            return calendar;
+        }
+    }
+    if (!create) return nil;
+
+    EKCalendar *defaultCalendar = self.eventStore.defaultCalendarForNewReminders;
+    if (defaultCalendar.source == nil) {
+        if (error != NULL) {
+            *error = [NSError errorWithDomain:@"FloatingTodo.Reminders" code:1 userInfo:@{
+                NSLocalizedDescriptionKey: @"没有可写入的提醒事项账户，请先在系统“提醒事项”中创建一个列表"
+            }];
+        }
+        return nil;
+    }
+
+    EKCalendar *calendar = [EKCalendar calendarForEntityType:EKEntityTypeReminder eventStore:self.eventStore];
+    calendar.title = FTReminderCalendarTitle;
+    calendar.source = defaultCalendar.source;
+    if (![self.eventStore saveCalendar:calendar commit:YES error:error]) return nil;
+    [NSUserDefaults.standardUserDefaults setObject:calendar.calendarIdentifier forKey:FTReminderCalendarIdentifierKey];
+    return calendar;
+}
+
+- (NSDate *)dateFromReminderDueComponents:(NSDateComponents *)components allDay:(BOOL *)allDay {
+    if (components == nil) return nil;
+    BOOL isAllDay = components.hour == NSDateComponentUndefined;
+    if (allDay != NULL) *allDay = isAllDay;
+    NSDateComponents *value = [components copy];
+    if (isAllDay) {
+        value.hour = 18;
+        value.minute = 0;
+        value.second = 0;
+    }
+    NSCalendar *calendar = value.calendar ?: [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    if (value.timeZone == nil) value.timeZone = NSTimeZone.localTimeZone;
+    return [calendar dateFromComponents:value];
+}
+
+- (NSDictionary *)snapshotForReminder:(EKReminder *)reminder {
+    BOOL allDay = NO;
+    NSDate *deadline = [self dateFromReminderDueComponents:reminder.dueDateComponents allDay:&allDay];
+    NSString *notes = reminder.notes ?: @"";
+    NSString *localID = FTReminderMetadataValue(notes, FTReminderIDPrefix);
+    NSString *category = FTReminderMetadataValue(notes, FTReminderCategoryPrefix);
+    return @{
+        @"identifier": reminder.calendarItemIdentifier ?: @"",
+        @"localID": localID ?: @"",
+        @"title": [reminder.title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"",
+        @"category": [category isEqualToString:@"self"] ? @"self" : @"work",
+        @"done": @(reminder.isCompleted),
+        @"doneAt": reminder.completionDate ? FTISODateString(reminder.completionDate) : [NSNull null],
+        @"deadlineAt": deadline ? FTISODateString(deadline) : [NSNull null],
+        @"allDay": @(allDay),
+        @"lastModifiedAt": FTISODateString(reminder.lastModifiedDate ?: NSDate.date)
+    };
+}
+
+- (void)setDueDateForReminder:(EKReminder *)reminder fromTodo:(NSDictionary *)todo isNew:(BOOL)isNew {
+    NSDate *deadline = FTDateFromISOValue(todo[@"deadlineAt"]);
+    BOOL useCreatedDate = isNew && deadline == nil;
+    BOOL useAllDay = useCreatedDate || [todo[@"reminderAllDay"] boolValue];
+    NSDate *date = deadline ?: (useCreatedDate ? FTDateFromISOValue(todo[@"createdAt"]) : nil);
+    if (date == nil) {
+        reminder.dueDateComponents = nil;
+        return;
+    }
+
+    NSCalendar *calendar = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    calendar.timeZone = NSTimeZone.localTimeZone;
+    NSCalendarUnit units = useAllDay
+        ? (NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay)
+        : (NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute);
+    NSDateComponents *components = [calendar components:units fromDate:date];
+    components.calendar = calendar;
+    components.timeZone = NSTimeZone.localTimeZone;
+    reminder.dueDateComponents = components;
+}
+
+- (BOOL)applyTodo:(NSDictionary *)todo toReminder:(EKReminder *)reminder isNew:(BOOL)isNew error:(NSError **)error {
+    NSString *localID = [todo[@"id"] isKindOfClass:NSString.class] ? todo[@"id"] : @"";
+    NSString *title = [todo[@"text"] isKindOfClass:NSString.class] ? todo[@"text"] : @"";
+    NSString *category = [todo[@"cat"] isKindOfClass:NSString.class] ? todo[@"cat"] : @"work";
+    reminder.title = title.length ? title : @"未命名任务";
+    reminder.completed = [todo[@"done"] boolValue];
+    if (reminder.completed) {
+        NSDate *doneAt = FTDateFromISOValue(todo[@"doneAt"]);
+        if (doneAt != nil) reminder.completionDate = doneAt;
+    }
+    [self setDueDateForReminder:reminder fromTodo:todo isNew:isNew];
+    reminder.notes = FTReminderNotesWithMetadata(reminder.notes, localID, category);
+    return [self.eventStore saveReminder:reminder commit:NO error:error];
+}
+
+- (BOOL)localTodoChangedSinceLastSync:(NSDictionary *)todo {
+    NSDate *updated = FTDateFromISOValue(todo[@"updatedAt"]) ?: FTDateFromISOValue(todo[@"createdAt"]);
+    NSDate *lastSync = FTDateFromISOValue(todo[@"reminderLastSyncedAt"]);
+    return lastSync == nil || (updated != nil && [updated timeIntervalSinceDate:lastSync] > 0.5);
+}
+
+- (void)syncRemindersWithRequestID:(NSString *)requestID todos:(NSArray *)todos deletedItems:(NSArray *)deletedItems {
+    if (![self hasReminderFullAccess]) {
+        [self sendReminderResultForRequestID:requestID result:@{} error:@"尚未获得提醒事项访问权限"];
+        return;
+    }
+
+    NSError *calendarError = nil;
+    EKCalendar *destinationCalendar = [self floatingTodoReminderCalendarCreatingIfNeeded:YES error:&calendarError];
+    if (destinationCalendar == nil) {
+        [self sendReminderResultForRequestID:requestID result:@{} error:calendarError.localizedDescription ?: @"无法创建提醒事项列表"];
+        return;
+    }
+
+    NSArray<EKCalendar *> *reminderCalendars = [self.eventStore calendarsForEntityType:EKEntityTypeReminder];
+    NSPredicate *predicate = [self.eventStore predicateForRemindersInCalendars:reminderCalendars];
+    [self.eventStore fetchRemindersMatchingPredicate:predicate completion:^(NSArray<EKReminder *> *fetched) {
+        NSMutableArray<EKReminder *> *reminders = [NSMutableArray arrayWithArray:fetched ?: @[]];
+        NSMutableDictionary<NSString *, EKReminder *> *byIdentifier = [NSMutableDictionary dictionary];
+        NSMutableDictionary<NSString *, EKReminder *> *byLocalID = [NSMutableDictionary dictionary];
+        for (EKReminder *reminder in reminders) {
+            if (reminder.calendarItemIdentifier.length) byIdentifier[reminder.calendarItemIdentifier] = reminder;
+            NSString *localID = FTReminderMetadataValue(reminder.notes, FTReminderIDPrefix);
+            if (localID.length) byLocalID[localID] = reminder;
+        }
+
+        NSError *operationError = nil;
+        NSMutableArray<NSString *> *clearedDeletedIDs = [NSMutableArray array];
+        NSMutableSet<EKReminder *> *removed = [NSMutableSet set];
+        for (id value in deletedItems) {
+            if (![value isKindOfClass:NSDictionary.class]) continue;
+            NSDictionary *item = value;
+            NSString *localID = [item[@"localID"] isKindOfClass:NSString.class] ? item[@"localID"] : @"";
+            NSString *identifier = [item[@"identifier"] isKindOfClass:NSString.class] ? item[@"identifier"] : @"";
+            EKReminder *reminder = identifier.length ? byIdentifier[identifier] : nil;
+            if (reminder == nil && localID.length) reminder = byLocalID[localID];
+            if (reminder != nil && ![self.eventStore removeReminder:reminder commit:NO error:&operationError]) break;
+            if (reminder != nil) [removed addObject:reminder];
+            if (localID.length) [clearedDeletedIDs addObject:localID];
+        }
+        if (operationError != nil) {
+            [self sendReminderResultForRequestID:requestID result:@{} error:operationError.localizedDescription];
+            return;
+        }
+        [reminders removeObjectsInArray:removed.allObjects];
+
+        [byIdentifier removeAllObjects];
+        [byLocalID removeAllObjects];
+        for (EKReminder *reminder in reminders) {
+            if (reminder.calendarItemIdentifier.length) byIdentifier[reminder.calendarItemIdentifier] = reminder;
+            NSString *localID = FTReminderMetadataValue(reminder.notes, FTReminderIDPrefix);
+            if (localID.length) byLocalID[localID] = reminder;
+        }
+
+        NSMutableSet<EKReminder *> *matched = [NSMutableSet set];
+        NSMutableArray<NSString *> *deletedLocalIDs = [NSMutableArray array];
+        for (id value in todos) {
+            if (![value isKindOfClass:NSDictionary.class]) continue;
+            NSDictionary *todo = value;
+            NSString *localID = [todo[@"id"] isKindOfClass:NSString.class] ? todo[@"id"] : @"";
+            NSString *identifier = [todo[@"appleReminderIdentifier"] isKindOfClass:NSString.class]
+                ? todo[@"appleReminderIdentifier"] : @"";
+            if (localID.length == 0) continue;
+
+            EKReminder *reminder = identifier.length ? byIdentifier[identifier] : nil;
+            if (reminder == nil) reminder = byLocalID[localID];
+            BOOL localChanged = [self localTodoChangedSinceLastSync:todo];
+            if (reminder == nil && identifier.length && !localChanged) {
+                [deletedLocalIDs addObject:localID];
+                continue;
+            }
+
+            BOOL isNew = reminder == nil;
+            if (isNew) {
+                reminder = [EKReminder reminderWithEventStore:self.eventStore];
+                reminder.calendar = destinationCalendar;
+            }
+
+            NSDate *lastSync = FTDateFromISOValue(todo[@"reminderLastSyncedAt"]);
+            NSDate *localUpdated = FTDateFromISOValue(todo[@"updatedAt"]) ?: FTDateFromISOValue(todo[@"createdAt"]);
+            NSDate *appleUpdated = reminder.lastModifiedDate;
+            BOOL appleChanged = lastSync != nil && appleUpdated != nil
+                && [appleUpdated timeIntervalSinceDate:lastSync] > 0.5;
+            BOOL localWins = isNew || (localChanged && (!appleChanged || appleUpdated == nil
+                || localUpdated == nil || [localUpdated compare:appleUpdated] != NSOrderedAscending));
+
+            if (localWins) {
+                if (![self applyTodo:todo toReminder:reminder isNew:isNew error:&operationError]) break;
+            } else {
+                NSString *currentLocalID = FTReminderMetadataValue(reminder.notes, FTReminderIDPrefix);
+                if (![currentLocalID isEqualToString:localID]) {
+                    NSString *category = [todo[@"cat"] isKindOfClass:NSString.class] ? todo[@"cat"] : @"work";
+                    reminder.notes = FTReminderNotesWithMetadata(reminder.notes, localID, category);
+                    if (![self.eventStore saveReminder:reminder commit:NO error:&operationError]) break;
+                }
+            }
+            [matched addObject:reminder];
+        }
+        if (operationError == nil && ![self.eventStore commit:&operationError]) {
+            // operationError is populated by EventKit.
+        }
+        if (operationError != nil) {
+            [self sendReminderResultForRequestID:requestID result:@{} error:operationError.localizedDescription];
+            return;
+        }
+
+        NSMutableArray *snapshots = [NSMutableArray array];
+        for (EKReminder *reminder in reminders) {
+            if (![removed containsObject:reminder]) [snapshots addObject:[self snapshotForReminder:reminder]];
+        }
+        for (EKReminder *reminder in matched) {
+            if (![reminders containsObject:reminder]) [snapshots addObject:[self snapshotForReminder:reminder]];
+        }
+
+        NSDictionary *result = @{
+            @"kind": @"sync",
+            @"status": @"fullAccess",
+            @"granted": @YES,
+            @"listName": FTReminderCalendarTitle,
+            @"reminders": snapshots,
+            @"deletedLocalIDs": deletedLocalIDs,
+            @"clearedDeletedIDs": clearedDeletedIDs,
+            @"syncedAt": FTISODateString(NSDate.date)
+        };
+        [self sendReminderResultForRequestID:requestID result:result error:@""];
+    }];
 }
 
 - (void)saveContent:(NSString *)content suggestedName:(NSString *)suggestedName {
