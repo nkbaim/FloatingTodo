@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>FloatingTodo</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20260728-2">
 </head>
 <body class="ft-collapsed">
   <div id="app">
@@ -177,7 +177,7 @@
 
           <div class="pomodoro-bottom-sheet">
             <div class="pomodoro-stats">
-              <div class="tomato-stat"><svg class="tomato-mark tomato-stat-mark" viewBox="0 0 24 24" aria-hidden="true"><path class="tomato-fruit" d="M12 6.4c5.3 0 8.7 3.2 8.7 7.4 0 4.7-3.7 7.7-8.7 7.7s-8.7-3-8.7-7.7c0-4.2 3.4-7.4 8.7-7.4Z"/><path class="tomato-leaf" d="m12 8-3.9-2.5 1.2 3.2-3.8.8 3.2 2 3.3-2 3.3 2 3.2-2-3.8-.8 1.2-3.2L12 8Z"/><path class="tomato-stem" d="M11.3 7.2c-.3-2.2.6-4.1 2.8-5.2.2 2-.6 3.9-2.8 5.2Z"/><path class="tomato-shine" d="M7.1 12.4c.5-1.5 1.8-2.5 3.3-2.8" fill="none" stroke-linecap="round"/></svg><span>今日收获</span><strong id="todayPomodoros">0</strong><small>个番茄</small></div>
+              <div class="tomato-stat"><span>今日收获</span><strong id="todayPomodoros">0</strong><small>个番茄</small></div>
               <div><span>今日专注</span><strong id="todayFocusMinutes">0</strong><small>分钟</small></div>
               <div><span>累计收获</span><strong id="totalPomodoros">0</strong><small>个番茄</small></div>
             </div>
@@ -261,6 +261,14 @@
           <h2>功能</h2>
           <label class="setting-row"><div><strong>最重要的事</strong><small>在顶部显示今日专注目标</small></div><input id="showMit" type="checkbox" checked></label>
           <label class="setting-row"><div><strong>开机自启</strong><small>登录 macOS 后自动运行</small></div><input id="autoLaunch" type="checkbox"></label>
+          <div class="setting-row">
+            <div><strong>苹果日历提醒事项</strong><small>同步所有提醒事项列表；新任务写入“FloatingTodo”列表</small></div>
+            <div class="setting-actions">
+              <button id="reminderSyncNow" class="settings-action" type="button" disabled>立即同步</button>
+              <input id="reminderSyncEnabled" type="checkbox" aria-label="启用苹果提醒事项同步">
+            </div>
+          </div>
+          <p id="reminderSyncStatus" class="settings-message">同步未启用</p>
           <label class="setting-row"><div><strong>已完成统计范围</strong><small>0 表示统计全部</small></div><input id="doneDays" class="number-input" type="number" min="0" max="365" value="0"></label>
 
           <h2>AI</h2>
@@ -298,7 +306,7 @@
     </section>
   </div>
 
-  <script src="native-bridge.js"></script>
-  <script src="app.js"></script>
+  <script src="native-bridge.js?v=20260728-2"></script>
+  <script src="app.js?v=20260728-2"></script>
 </body>
 </html>

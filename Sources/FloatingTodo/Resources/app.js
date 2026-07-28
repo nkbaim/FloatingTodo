@@ -49,7 +49,13 @@
     aiPlan: null,
     lastMigration: null,
     lastDailyPlanDate: null,
-    settings: { theme: 'dark', showMit: true, doneDays: 0, pomodoroMinutes: DEFAULT_POMODORO_MINUTES, pomodoroNoise: 'none', shortcuts: structuredClone(defaultShortcuts) }
+    reminderSync: { deletedItems: [], lastSyncedAt: null },
+    settings: {
+      theme: 'dark', showMit: true, doneDays: 0,
+      pomodoroMinutes: DEFAULT_POMODORO_MINUTES, pomodoroNoise: 'none',
+      reminderSyncEnabled: false,
+      shortcuts: structuredClone(defaultShortcuts)
+    }
   };
 
   const loadState = () => {
@@ -70,11 +76,18 @@
         ...structuredClone(defaults),
         ...saved,
         settings,
-        todos: Array.isArray(saved.todos) ? saved.todos : [],
+        todos: Array.isArray(saved.todos) ? saved.todos.map(todo => ({
+          ...todo,
+          updatedAt: todo.updatedAt || todo.createdAt || nowISO()
+        })) : [],
         mitTodos: Array.isArray(saved.mitTodos) ? saved.mitTodos : [],
         inspirations: Array.isArray(saved.inspirations) ? saved.inspirations : [],
         pomodoros: Array.isArray(saved.pomodoros) ? saved.pomodoros : [],
-        aiPlan: saved.aiPlan && typeof saved.aiPlan === 'object' ? saved.aiPlan : null
+        aiPlan: saved.aiPlan && typeof saved.aiPlan === 'object' ? saved.aiPlan : null,
+        reminderSync: {
+          deletedItems: Array.isArray(saved.reminderSync?.deletedItems) ? saved.reminderSync.deletedItems : [],
+          lastSyncedAt: saved.reminderSync?.lastSyncedAt || null
+        }
       };
     } catch {
       return structuredClone(defaults);
@@ -105,6 +118,10 @@
   let deepSeekConfigured = false;
   let aiPendingAction = null;
   let aiPreviewGeneration = 0;
+  let reminderAccessGranted = false;
+  let reminderSyncTimer = null;
+  let reminderSyncing = false;
+  let reminderSyncQueued = false;
 
   const pomodoroTotalSeconds = () => state.settings.pomodoroMinutes * 60;
 
@@ -114,10 +131,52 @@
     ...state
   }, null, 2));
 
-  const saveState = () => {
+  const saveState = (syncReminders = true) => {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
     performAutoBackup();
+    if (syncReminders && state.settings.reminderSyncEnabled) scheduleReminderSync();
   };
+
+  const touchTodo = todo => {
+    if (todo) todo.updatedAt = nowISO();
+  };
+
+  function queueReminderDeletion(todo, detach = false) {
+    if (!todo || (!state.settings.reminderSyncEnabled && !todo.appleReminderIdentifier)) return;
+    state.reminderSync.deletedItems = state.reminderSync.deletedItems
+      .filter(item => item.localID !== todo.id);
+    state.reminderSync.deletedItems.push({
+      localID: todo.id,
+      identifier: todo.appleReminderIdentifier || '',
+      deletedAt: nowISO()
+    });
+    if (detach) {
+      delete todo.appleReminderIdentifier;
+      delete todo.reminderLastSyncedAt;
+      delete todo.reminderAllDay;
+    }
+  }
+
+  function rememberReminderDeletion(todo) {
+    queueReminderDeletion(todo);
+  }
+
+  function shouldSyncReminderTodo(todo) {
+    const autoArchived = todo.done && (todo.doneType === 'partial' || todo.doneType === 'zero');
+    const oldDailyPlan = todo.dailyPlanDate && todo.dailyPlanDate !== todayKey();
+    return !autoArchived && !oldDailyPlan;
+  }
+
+  function prepareReminderSyncScope() {
+    let detached = false;
+    state.todos.forEach(todo => {
+      if (shouldSyncReminderTodo(todo) || !todo.appleReminderIdentifier) return;
+      queueReminderDeletion(todo, true);
+      detached = true;
+    });
+    if (detached) saveState(false);
+    return state.todos.filter(shouldSyncReminderTodo);
+  }
 
   function mergeLegacyMitTodos(targetState) {
     const legacyTodos = Array.isArray(targetState.mitTodos) ? targetState.mitTodos : [];
@@ -139,7 +198,8 @@
         progress: legacy.done ? 100 : (Number(legacy.progress) || 0),
         deadlineAt: legacy.deadlineAt || null,
         subtasks: Array.isArray(legacy.subtasks) ? legacy.subtasks : [],
-        isMit: true
+        isMit: true,
+        updatedAt: legacy.updatedAt || legacy.createdAt || nowISO()
       });
     });
     targetState.mitTodos = [];
@@ -172,6 +232,7 @@
       todo.doneAt = new Date(start.getTime() - 1000).toISOString();
       todo.doneType = progress > 0 ? 'partial' : 'zero';
       todo.isMit = false;
+      touchTodo(todo);
       if (!todo.dailyPlanDate) {
         migrated.push({
           id: makeID(),
@@ -184,7 +245,8 @@
           deadlineAt: todo.deadlineAt || null,
           subtasks: structuredClone(Array.isArray(todo.subtasks) ? todo.subtasks : []),
           isMit,
-          migratedFrom: todo.createdAt
+          migratedFrom: todo.createdAt,
+          updatedAt: nowISO()
         });
       }
     });
@@ -210,7 +272,8 @@
         doneAt: null,
         deadlineAt: deadline.toISOString(),
         subtasks: [],
-        dailyPlanDate: today
+        dailyPlanDate: today,
+        updatedAt: nowISO()
       });
     }
     state.lastDailyPlanDate = today;
@@ -486,7 +549,7 @@
         state.todos.unshift({
           id: makeID(), text: title, cat: category, done: false,
           progress: 0, createdAt: nowISO(), doneAt: null,
-          deadlineAt, subtasks: []
+          deadlineAt, subtasks: [], updatedAt: nowISO()
         });
         input.value = '';
         saveState();
@@ -794,12 +857,16 @@
     const commit = () => {
       if (!input.value) return;
       todo.deadlineAt = new Date(input.value).toISOString();
+      todo.reminderAllDay = false;
+      touchTodo(todo);
       saveState();
       renderScope(scope);
     };
     save.addEventListener('click', commit);
     clear.addEventListener('click', () => {
       todo.deadlineAt = null;
+      todo.reminderAllDay = false;
+      touchTodo(todo);
       saveState();
       renderScope(scope);
     });
@@ -1106,7 +1173,7 @@
     state.todos.unshift({
       id: makeID(), text, cat: activeTab, done: false,
       progress: 0, createdAt: nowISO(), doneAt: null,
-      deadlineAt: null, subtasks: []
+      deadlineAt: null, subtasks: [], updatedAt: nowISO()
     });
     input.value = '';
     saveState();
@@ -1121,12 +1188,15 @@
     todo.doneType = '';
     if (todo.done) todo.progress = 100;
     else if (todo.progress === 100) todo.progress = 0;
+    touchTodo(todo);
     saveState();
     renderMit();
     renderTodos();
   }
 
   function deleteTodo(id) {
+    const todo = state.todos.find(item => item.id === id);
+    rememberReminderDeletion(todo);
     state.todos = state.todos.filter(todo => todo.id !== id);
     saveState();
     renderMit();
@@ -1157,7 +1227,10 @@
     input.select();
     const finish = cancel => {
       const value = input.value.trim();
-      if (!cancel && value) todo.text = value;
+      if (!cancel && value && value !== todo.text) {
+        todo.text = value;
+        touchTodo(todo);
+      }
       saveState();
       renderMit();
       renderTodos();
@@ -1186,6 +1259,7 @@
       if (value === 100) {
         todo.done = true;
         todo.doneAt = nowISO();
+        touchTodo(todo);
       }
       saveState();
       renderMit();
@@ -1268,7 +1342,7 @@
       state.todos.unshift({
         id: makeID(), text, cat: activeTab === 'self' ? 'self' : 'work', done: false,
         progress: 0, createdAt: nowISO(), doneAt: null,
-        deadlineAt: null, subtasks: [], isMit: true
+        deadlineAt: null, subtasks: [], isMit: true, updatedAt: nowISO()
       });
     }
     input.value = '';
@@ -1787,6 +1861,145 @@
     renderCalendar();
   }
 
+  function setReminderStatus(message, success = false) {
+    const element = $('#reminderSyncStatus');
+    if (!element) return;
+    element.textContent = message;
+    element.classList.toggle('success', success);
+  }
+
+  function updateReminderAccessUI(result) {
+    reminderAccessGranted = Boolean(result?.granted);
+    $('#reminderSyncNow').disabled = !state.settings.reminderSyncEnabled || !reminderAccessGranted;
+    if (reminderAccessGranted) {
+      if (!state.settings.reminderSyncEnabled) {
+        setReminderStatus('已授权；同步未启用');
+        return;
+      }
+      const lastSynced = state.reminderSync.lastSyncedAt
+        ? new Date(state.reminderSync.lastSyncedAt).toLocaleString('zh-CN', { hour12: false })
+        : '';
+      setReminderStatus(lastSynced ? `已授权 · 上次同步 ${lastSynced}` : '已授权，等待首次同步', true);
+    } else if (result?.status === 'denied' || result?.status === 'restricted') {
+      setReminderStatus('提醒事项权限不可用，请在“系统设置 → 隐私与安全性 → 提醒事项”中允许访问');
+    } else {
+      setReminderStatus(state.settings.reminderSyncEnabled ? '等待系统授权' : '同步未启用');
+    }
+  }
+
+  function reminderSyncPayload(todos = state.todos) {
+    return todos.map(todo => ({
+      id: todo.id,
+      text: todo.text,
+      cat: todo.cat,
+      done: Boolean(todo.done),
+      doneAt: todo.doneAt || null,
+      createdAt: todo.createdAt || nowISO(),
+      deadlineAt: todo.deadlineAt || null,
+      reminderAllDay: Boolean(todo.reminderAllDay),
+      updatedAt: todo.updatedAt || todo.createdAt || nowISO(),
+      appleReminderIdentifier: todo.appleReminderIdentifier || '',
+      reminderLastSyncedAt: todo.reminderLastSyncedAt || null
+    }));
+  }
+
+  function applyReminderSyncResult(result) {
+    const syncedAt = result.syncedAt || nowISO();
+    const deletedIDs = new Set(Array.isArray(result.deletedLocalIDs) ? result.deletedLocalIDs : []);
+    const pendingDeletionIDs = new Set(state.reminderSync.deletedItems.map(item => item.localID));
+    if (deletedIDs.size) state.todos = state.todos.filter(todo => !deletedIDs.has(todo.id));
+
+    (Array.isArray(result.reminders) ? result.reminders : []).forEach(reminder => {
+      if (reminder.localID && pendingDeletionIDs.has(reminder.localID)) return;
+      let todo = reminder.localID
+        ? state.todos.find(item => item.id === reminder.localID)
+        : null;
+      if (!todo && reminder.identifier) {
+        todo = state.todos.find(item => item.appleReminderIdentifier === reminder.identifier);
+      }
+      if (!todo) {
+        const requestedID = reminder.localID || makeID();
+        const id = state.todos.some(item => item.id === requestedID) ? makeID() : requestedID;
+        todo = {
+          id,
+          text: reminder.title || '未命名提醒',
+          cat: reminder.category === 'self' ? 'self' : 'work',
+          done: Boolean(reminder.done),
+          progress: reminder.done ? 100 : 0,
+          createdAt: nowISO(),
+          doneAt: reminder.doneAt || null,
+          deadlineAt: reminder.deadlineAt || null,
+          subtasks: [],
+          updatedAt: reminder.lastModifiedAt || syncedAt
+        };
+        state.todos.unshift(todo);
+      } else {
+        todo.text = reminder.title || '未命名提醒';
+        todo.cat = reminder.category === 'self' ? 'self' : (todo.cat === 'self' ? 'self' : 'work');
+        todo.done = Boolean(reminder.done);
+        todo.doneAt = reminder.doneAt || null;
+        todo.deadlineAt = reminder.deadlineAt || null;
+        todo.updatedAt = reminder.lastModifiedAt || syncedAt;
+        if (todo.done) todo.progress = 100;
+        else if (Number(todo.progress) === 100) todo.progress = 0;
+      }
+      todo.appleReminderIdentifier = reminder.identifier || todo.appleReminderIdentifier || '';
+      todo.reminderAllDay = Boolean(reminder.allDay);
+      todo.reminderLastSyncedAt = syncedAt;
+    });
+
+    const cleared = new Set(Array.isArray(result.clearedDeletedIDs) ? result.clearedDeletedIDs : []);
+    if (cleared.size) {
+      state.reminderSync.deletedItems = state.reminderSync.deletedItems
+        .filter(item => !cleared.has(item.localID));
+    }
+    state.reminderSync.lastSyncedAt = syncedAt;
+    saveState(false);
+    renderMit();
+    renderTodos();
+    renderPomodoroTodoOptions();
+    renderCalendar();
+    $('#reminderSyncNow').disabled = false;
+    setReminderStatus(`已同步 ${result.reminders?.length || 0} 项 · ${new Date(syncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`, true);
+  }
+
+  async function syncAppleReminders() {
+    if (!state.settings.reminderSyncEnabled || !reminderAccessGranted) return;
+    if (reminderSyncing) {
+      reminderSyncQueued = true;
+      return;
+    }
+    reminderSyncing = true;
+    reminderSyncQueued = false;
+    clearTimeout(reminderSyncTimer);
+    reminderSyncTimer = null;
+    $('#reminderSyncNow').disabled = true;
+    setReminderStatus('正在与苹果提醒事项同步…');
+    try {
+      const syncableTodos = prepareReminderSyncScope();
+      const result = await window.api.syncReminders(
+        reminderSyncPayload(syncableTodos),
+        state.reminderSync.deletedItems
+      );
+      applyReminderSyncResult(result);
+    } catch (error) {
+      setReminderStatus(`同步失败：${error.message}`);
+    } finally {
+      reminderSyncing = false;
+      $('#reminderSyncNow').disabled = !state.settings.reminderSyncEnabled || !reminderAccessGranted;
+      if (reminderSyncQueued) scheduleReminderSync(800);
+    }
+  }
+
+  function scheduleReminderSync(delay = 500) {
+    if (!state.settings.reminderSyncEnabled || !reminderAccessGranted) return;
+    clearTimeout(reminderSyncTimer);
+    reminderSyncTimer = setTimeout(() => {
+      reminderSyncTimer = null;
+      void syncAppleReminders();
+    }, delay);
+  }
+
   function shortcutLabel(shortcut) {
     const parts = [];
     if (shortcut.meta) parts.push('⌘');
@@ -1837,6 +2050,8 @@
     $('#mitSection').classList.toggle('hidden', !state.settings.showMit);
     $('#showMit').checked = state.settings.showMit;
     $('#doneDays').value = state.settings.doneDays;
+    $('#reminderSyncEnabled').checked = Boolean(state.settings.reminderSyncEnabled);
+    $('#reminderSyncNow').disabled = !state.settings.reminderSyncEnabled || !reminderAccessGranted;
     renderShortcutSettings();
   }
 
@@ -1891,6 +2106,7 @@
     clearPomodoroInterval();
     stopPomodoroNoise();
     mergeLegacyMitTodos(next);
+    next.todos = next.todos.map(todo => ({ ...todo, updatedAt: nowISO() }));
     state = next;
     pomodoroRunning = false;
     pomodoroEndsAt = null;
@@ -1934,6 +2150,8 @@
   });
   $('#toggleDone').addEventListener('click', () => { showDone = !showDone; renderTodos(); });
   $('#clearDone').addEventListener('click', () => {
+    const removed = state.todos.filter(todo => todo.done && (activeTab === 'all' || todo.cat === activeTab));
+    removed.forEach(rememberReminderDeletion);
     state.todos = activeTab === 'all'
       ? state.todos.filter(todo => !todo.done)
       : state.todos.filter(todo => !(todo.done && todo.cat === activeTab));
@@ -2062,6 +2280,52 @@
     applySettings();
     renderTodos();
   });
+  $('#reminderSyncEnabled').addEventListener('change', async event => {
+    const enabled = event.target.checked;
+    clearTimeout(reminderSyncTimer);
+    reminderSyncTimer = null;
+    if (!enabled) {
+      state.settings.reminderSyncEnabled = false;
+      saveState(false);
+      applySettings();
+      setReminderStatus('同步已关闭；系统中的提醒事项会保留');
+      return;
+    }
+
+    event.target.disabled = true;
+    setReminderStatus('正在请求提醒事项访问权限…');
+    try {
+      const result = await window.api.requestReminderAccess();
+      updateReminderAccessUI(result);
+      if (!result.granted) {
+        state.settings.reminderSyncEnabled = false;
+        event.target.checked = false;
+        saveState(false);
+        return;
+      }
+      state.settings.reminderSyncEnabled = true;
+      saveState(false);
+      applySettings();
+      await syncAppleReminders();
+    } catch (error) {
+      state.settings.reminderSyncEnabled = false;
+      event.target.checked = false;
+      saveState(false);
+      setReminderStatus(`无法启用同步：${error.message}`);
+    } finally {
+      event.target.disabled = false;
+    }
+  });
+  $('#reminderSyncNow').addEventListener('click', () => void syncAppleReminders());
+  document.addEventListener('ft-reminder-store-changed', () => scheduleReminderSync(1000));
+  document.addEventListener('ft-reminder-result', event => {
+    const result = event.detail?.result;
+    if (result?.kind === 'status' && !event.detail.error) updateReminderAccessUI(result);
+  });
+  window.api.getReminderAccessStatus().then(result => {
+    updateReminderAccessUI(result);
+    if (state.settings.reminderSyncEnabled && result.granted) scheduleReminderSync(200);
+  }).catch(error => setReminderStatus(`无法读取提醒事项权限：${error.message}`));
   $('#saveDeepSeekKey').addEventListener('click', () => {
     const key = $('#deepSeekApiKey').value.trim();
     const status = $('#deepSeekStatus');

@@ -72,6 +72,7 @@ build_app() {
     -isysroot "$SDK" \
     "$ROOT/Sources/FloatingTodo/main.m" \
     -framework Cocoa \
+    -framework EventKit \
     -framework WebKit \
     -framework ServiceManagement \
     -framework Carbon \

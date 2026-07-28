@@ -9,6 +9,7 @@
   let position = { x: 0, y: 0 };
   let shortcutCallback = null;
   const deepSeekRequests = new Map();
+  const reminderRequests = new Map();
   const autoLaunchKey = 'floatingtodo.autoLaunch';
   const backupFolderKey = 'floatingtodo.backupFolder';
   const deepSeekKeyKey = 'floatingtodo.deepseekApiKey';
@@ -17,6 +18,18 @@
     document.dispatchEvent(new CustomEvent('ft-deepseek-key-status', {
       detail: { success: true, hasKey: Boolean(localStorage.getItem(deepSeekKeyKey)), message }
     }));
+  };
+
+  const reminderRequest = (type, payload = {}, timeoutMs = 30000) => {
+    const requestID = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reminderRequests.delete(requestID);
+        reject(new Error('提醒事项请求超时，请重试'));
+      }, timeoutMs);
+      reminderRequests.set(requestID, { resolve, reject, timeout });
+      send(type, { requestID, ...payload });
+    });
   };
 
   const currentLayout = () => {
@@ -51,6 +64,11 @@
     chooseBackupFolder() { send('chooseBackupFolder'); },
     clearBackupFolder() { send('clearBackupFolder'); },
     autoBackup(content) { send('backupData', { content }); },
+    getReminderAccessStatus() { return reminderRequest('reminderAccessStatus'); },
+    requestReminderAccess() { return reminderRequest('requestReminderAccess', {}, 120000); },
+    syncReminders(todos, deletedItems) {
+      return reminderRequest('syncReminders', { todos, deletedItems });
+    },
     getDeepSeekKeyStatus() { notifyDeepSeekKeyStatus(''); },
     setDeepSeekKey(key) {
       const value = String(key || '').trim();
@@ -100,5 +118,18 @@
     deepSeekRequests.delete(requestID);
     if (error) pending.reject(new Error(error));
     else pending.resolve(content);
+  };
+  window.__ftNativeReminderResult = (requestID, result = {}, error = '') => {
+    const pending = reminderRequests.get(requestID);
+    if (pending) {
+      clearTimeout(pending.timeout);
+      reminderRequests.delete(requestID);
+      if (error) pending.reject(new Error(error));
+      else pending.resolve(result);
+    }
+    document.dispatchEvent(new CustomEvent('ft-reminder-result', { detail: { result, error } }));
+  };
+  window.__ftNativeReminderStoreChanged = () => {
+    document.dispatchEvent(new CustomEvent('ft-reminder-store-changed'));
   };
 })();

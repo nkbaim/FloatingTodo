@@ -29,6 +29,7 @@ _Figure 1: 悬浮主面板，演示数据均为虚构任务。_
 | **DeepSeek AI** | 自然语言识别任务与时间、拆解子任务、生成今日工作计划 |
 | **番茄时钟** | 5–120 分钟可调、关联任务、专注统计、三种内置环境音 |
 | **日历与统计** | 月/周/日视图、类别筛选、完成度、跨日续办记录 |
+| **苹果日历同步** | 与所有苹果提醒事项列表双向同步标题、日期、完成和删除状态 |
 | **灵感库** | 想法/产品/生活/其他标签、搜索、编辑、复制和 JSON 导出 |
 | **桌面集成** | 始终置顶、菜单栏运行、可拖动悬浮入口、全局快捷键、开机自启 |
 | **个性化** | 深色、浅色与 Dracula 主题，可自定义全局快捷键 |
@@ -115,6 +116,16 @@ FLOATINGTODO_ARCHES=arm64 ./scripts/build-app.sh
 
 两个全局快捷键均可在设置中重新录制。开机自启、已完成统计范围、自动备份目录与主题也可在同一处调整。
 
+### 同步苹果日历中的提醒事项
+
+1. 打开“设置 → 功能”，启用“苹果日历提醒事项”
+2. 在系统权限提示中允许 FloatingTodo 访问提醒事项
+3. 应用会读取所有提醒事项列表，并创建或复用名为“FloatingTodo”的列表存放新任务
+
+所有提醒事项列表中的标题、截止时间、完成状态和删除状态会与 FloatingTodo 双向同步；已有提醒会保留在原列表，FloatingTodo 新建的任务写入专属列表。普通会议和日历事件不会导入。跨日续办产生的自动归档记录和往日的“制定今日工作计划”只保留在 FloatingTodo 历史中，不会在系统提醒事项里重复出现。没有截止时间的新任务会先以创建日期作为全天提醒，确保它能出现在系统日历中。在 macOS 15 Sequoia 或更高版本中，还需要在日历侧栏勾选“计划提醒事项”；macOS 13–14 可与“提醒事项”应用同步，但系统日历不会显示提醒事项。
+
+关闭同步不会删除系统中已经创建的提醒事项。若曾拒绝授权，可前往“系统设置 → 隐私与安全性 → 提醒事项”重新允许访问。
+
 ### 配置 DeepSeek
 
 1. 打开“设置 → AI”
@@ -126,10 +137,11 @@ AI 功能包括任务识别、子任务拆解和今日计划。所有 AI 结果�
 ## 🔐 数据与隐私
 
 - 任务、灵感、番茄记录和偏好保存在本机 WebKit 存储中
+- 苹果提醒事项同步为可选功能，仅在获得系统授权后通过 EventKit 读写所有提醒事项列表；若列表位于 iCloud，其跨设备传输由苹果账户负责
 - DeepSeek API Key 保存在本机应用的 WebKit 存储中，不会进入任务导出或自动备份
 - 调用 AI 功能时，必要的任务文本和提示词会发送到 DeepSeek API
 - 自动备份只有在用户主动选择目录后才会启用
-- 项目本身不提供账号、云同步或远程数据库
+- 项目本身不提供账号、自建云服务或远程数据库
 
 > 💡 **建议：** 在提交 Issue 或截图前，请确认没有包含私人任务、本地路径或 API Key。
 
@@ -147,6 +159,7 @@ flowchart LR
     webview --> local_store[("💾 WebKit 本地存储")]
     webview --> native_bridge["🔌 原生消息桥接"]
     native_bridge --> files["📦 JSON 导入、导出与备份"]
+    native_bridge --> reminders["✅ EventKit 提醒事项"]
     native_bridge --> deepseek["🧠 DeepSeek API"]
 
     classDef primary fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a5f
@@ -154,13 +167,13 @@ flowchart LR
     classDef external fill:#fef9c3,stroke:#ca8a04,stroke-width:2px,color:#713f12
 
     class appkit,webview,native_bridge primary
-    class local_store,files data
+    class local_store,files,reminders data
     class deepseek external
 ```
 
 | 路径 | 职责 |
 | --- | --- |
-| `Sources/FloatingTodo/main.m` | macOS 应用生命周期、窗口、菜单栏、快捷键与原生桥接 |
+| `Sources/FloatingTodo/main.m` | macOS 应用生命周期、窗口、菜单栏、快捷键、EventKit 与原生桥接 |
 | `Sources/FloatingTodo/Resources/app.js` | 任务、AI、番茄钟、日历、灵感和设置的交互逻辑 |
 | `Sources/FloatingTodo/Resources/index.html` | 界面语义结构与弹窗容器 |
 | `Sources/FloatingTodo/Resources/styles.css` | 主题、悬浮面板和各功能视图的样式 |
@@ -190,4 +203,4 @@ FloatingTodo 是一个独立实现的实验性桌面工具，与任何同名产�
 
 ---
 
-_Last updated: 2026-07-17 · Maintained by the FloatingTodo contributors_
+_Last updated: 2026-07-28 · Maintained by the FloatingTodo contributors_
