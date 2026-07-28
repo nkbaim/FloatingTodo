@@ -8,8 +8,17 @@ ICONSET="$BUILD_DIR/AppIcon.iconset"
 MASTER_ICON="$BUILD_DIR/AppIcon-1024.png"
 CUSTOM_ICON="$ROOT/Sources/FloatingTodo/Resources/AppIcon.png"
 ORIGINAL_ICON="$ROOT/Sources/FloatingTodo/Resources/AppIcon.svg"
+PUBLIC_AUDIO_DIR="$ROOT/Sources/FloatingTodo/Resources/audio"
+PRIVATE_AUDIO_DIR="${FLOATINGTODO_PRIVATE_AUDIO_DIR:-$ROOT/data/private-audio-backup}"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 read -r -a ARCHES <<< "${FLOATINGTODO_ARCHES:-arm64 x86_64}"
+if [[ -n "${FLOATINGTODO_CHANNELS:-}" ]]; then
+  read -r -a CHANNELS <<< "$FLOATINGTODO_CHANNELS"
+elif [[ -d "$PRIVATE_AUDIO_DIR" ]]; then
+  CHANNELS=(public private)
+else
+  CHANNELS=(public)
+fi
 DEPLOYMENT_TARGET="${FLOATINGTODO_DEPLOYMENT_TARGET:-13.0}"
 trap 'rm -rf "$STAGE_ROOT"' EXIT
 
@@ -49,7 +58,10 @@ cp "$MASTER_ICON" "$ICONSET/icon_512x512@2x.png"
 
 build_app() {
   local arch="$1"
-  local edition="$2"
+  local platform="$2"
+  local channel="$3"
+  local edition="mac-$platform-$channel"
+  local audio_dir
   local app_dir="$STAGE_ROOT/FloatingTodo-$edition.app"
   local contents="$app_dir/Contents"
   local macos_dir="$contents/MacOS"
@@ -57,6 +69,18 @@ build_app() {
   local module_cache="$BUILD_DIR/module-cache-$arch"
   local output_app_dir="$ROOT/dist/FloatingTodo-$edition.app"
   local output_zip="$ROOT/dist/FloatingTodo-$edition.zip"
+
+  case "$channel" in
+    public) audio_dir="$PUBLIC_AUDIO_DIR" ;;
+    private) audio_dir="$PRIVATE_AUDIO_DIR" ;;
+    *) echo "不支持的构建渠道：$channel" >&2; exit 1 ;;
+  esac
+  for audio_file in forest.m4a rain.m4a thunder.m4a; do
+    if [[ ! -s "$audio_dir/$audio_file" ]]; then
+      echo "$channel 构建缺少音频：$audio_dir/$audio_file" >&2
+      exit 1
+    fi
+  done
 
   mkdir -p "$macos_dir" "$resources_dir" "$module_cache"
 
@@ -83,7 +107,7 @@ build_app() {
   cp "$ROOT/Sources/FloatingTodo/Resources/styles.css" "$resources_dir/styles.css"
   cp "$ROOT/Sources/FloatingTodo/Resources/native-bridge.js" "$resources_dir/native-bridge.js"
   cp "$ROOT/Sources/FloatingTodo/Resources/app.js" "$resources_dir/app.js"
-  cp -R "$ROOT/Sources/FloatingTodo/Resources/audio" "$resources_dir/audio"
+  cp -R "$audio_dir" "$resources_dir/audio"
   cp "$BUILD_DIR/AppIcon.icns" "$resources_dir/AppIcon.icns"
 
   xattr -cr "$app_dir"
@@ -99,10 +123,12 @@ build_app() {
   echo "$output_zip"
 }
 
-for arch in "${ARCHES[@]}"; do
-  case "$arch" in
-    arm64) build_app "$arch" "Apple-Silicon" ;;
-    x86_64) build_app "$arch" "Intel" ;;
-    *) echo "不支持的架构：$arch" >&2; exit 1 ;;
-  esac
+for channel in "${CHANNELS[@]}"; do
+  for arch in "${ARCHES[@]}"; do
+    case "$arch" in
+      arm64) build_app "$arch" "arm64" "$channel" ;;
+      x86_64) build_app "$arch" "x86" "$channel" ;;
+      *) echo "不支持的架构：$arch" >&2; exit 1 ;;
+    esac
+  done
 done
