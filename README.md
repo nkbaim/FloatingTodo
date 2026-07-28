@@ -1,8 +1,8 @@
 # FloatingTodo
 
-_一款轻量、本地优先的 macOS 悬浮任务管理工具。_
+_悬浮待办、AI 任务拆解、今日计划、苹果提醒事项同步与番茄专注，一处完成。_
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-111827)](https://www.apple.com/macos/) [![Architecture](https://img.shields.io/badge/architecture-Apple%20Silicon%20%7C%20Intel-7c3aed)](#-从源码构建) [![License](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-111827)](https://www.apple.com/macos/) [![Architecture](https://img.shields.io/badge/architecture-Apple%20Silicon%20%7C%20Intel-7c3aed)](#-从源码构建) [![Release](https://img.shields.io/github/v/release/nkbaim/FloatingTodo?color=2563eb)](https://github.com/nkbaim/FloatingTodo/releases/latest) [![License](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
 
 ---
 
@@ -10,6 +10,24 @@ FloatingTodo 把任务、重点、专注、日历和灵感放进一个随叫随�
 
 ![FloatingTodo 主任务面板，展示工作、个人任务与最重要的事](docs/images/floatingtodo-main.png)
 _Figure 1: 悬浮主面板，演示数据均为虚构任务。_
+
+## ✨ 一眼看懂 FloatingTodo
+
+- **一句话创建任务**：输入“周五下午 3 点前提交项目报告”，AI 自动提炼标题、判断工作/个人分类并识别截止时间。
+- **AI 拆分子任务**：把模糊的大任务拆成 3–7 个有顺序、可执行的步骤；保存前可以逐条修改、删除或补充。
+- **AI 今日计划**：综合截止时间、逾期状态、重点标记、完成进度和剩余子任务，在 180 分钟容量内做出取舍。
+- **苹果提醒事项双向同步**：同步所有提醒事项列表中的标题、日期、完成和删除状态，不导入会议等普通日历事件。
+- **任务与专注连在一起**：番茄钟可以关联具体任务，自动记录今日专注分钟数和历史完成情况。
+- **始终在手边**：悬浮入口、菜单栏、全局快捷键和开机自启，不必反复切换完整窗口。
+
+## ⬇️ 下载
+
+前往 [GitHub Releases](https://github.com/nkbaim/FloatingTodo/releases/latest) 下载对应机型的公开版：
+
+- Apple Silicon：`FloatingTodo-mac-arm64-public.zip`
+- Intel Mac：`FloatingTodo-mac-x86-public.zip`
+
+下载包使用 ad-hoc 签名，首次运行时 macOS 可能要求在“系统设置 → 隐私与安全性”中确认。
 
 ## 🎯 产品理念
 
@@ -34,7 +52,42 @@ _Figure 1: 悬浮主面板，演示数据均为虚构任务。_
 | **桌面集成** | 始终置顶、菜单栏运行、可拖动悬浮入口、全局快捷键、开机自启 |
 | **个性化** | 深色、浅色与 Dracula 主题，可自定义全局快捷键 |
 
-### AI 今日计划如何取舍
+## 🤖 AI：把任务变成下一步行动
+
+FloatingTodo 的 AI 不是聊天窗口，而是嵌入任务流程的三个具体工具。所有结果都会先显示预览，只有确认后才会写入任务数据。
+
+### AI 识别任务
+
+在任务输入框写下自然语言，点击 `✦`：
+
+> 明天下午 4 点前整理 FFPE 项目汇报
+
+AI 会分别返回简洁任务标题、工作/个人分类和截止时间，避免手动填写多个字段。没有明确日期或时间时，不会擅自添加截止时间。
+
+### AI 拆分子任务
+
+点击任务右侧的 `✦`，AI 会根据主任务和已有子任务生成一组按先后顺序排列的可执行步骤。生成结果不是直接写入：你可以在预览中修改文字、删除不合适的步骤，或手动补充一项，再统一确认。
+
+例如“准备基金申请书”可以进一步拆成：
+
+1. 确认申报指南与资格要求
+2. 整理研究目标和核心假设
+3. 起草研究方案与技术路线
+4. 汇总预算及附件材料
+5. 完成内部审核与最终提交
+
+### AI 今日计划
+
+AI 会从未来一周内需要处理的任务中做取舍，而不是简单罗列全部待办。它会参考：
+
+- 是否逾期、今天到期或临近截止
+- 是否被标记为“最重要的事”
+- 当前进度及已完成/未完成子任务
+- 任务能否在今天推进到一个明确阶段
+
+计划通常选择 2–4 项、最多 5 项，总专注时间不超过 180 分钟，并为每项任务给出建议投入时间和入选原因。
+
+### 今日计划的约束
 
 AI 会结合截止时间、逾期状态、重点标记、当前进度和剩余子任务做出安排：
 
